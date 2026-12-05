@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using Contracts.Correlation;
 using Contracts.Events;
@@ -14,6 +15,8 @@ public class ExpenseEventsConsumer(
     ILogger<ExpenseEventsConsumer> logger) : BackgroundService
 {
     public const string Queue = "notifications.expense-events";
+    public const string ActivitySourceName = "Notifications.Consumer";
+    private static readonly ActivitySource Tracer = new(ActivitySourceName);
     private const string DeadLetterExchange = "notifications.dlx";
     private const string DeadLetterQueue = "notifications.expense-events.dlq";
     private const ushort PrefetchCount = 10;
@@ -40,6 +43,10 @@ public class ExpenseEventsConsumer(
 
     private async Task OnReceivedAsync(object sender, BasicDeliverEventArgs args)
     {
+        // Yayınlayan tarafın trace'i mesaj header'ından (traceparent) okunur; işleme aynı trace'in devamı olur.
+        using var activity = Tracer.StartActivity(
+            $"process {args.RoutingKey}", ActivityKind.Consumer, RabbitMQActivitySource.ContextExtractor(args.BasicProperties));
+
         var correlationId = args.BasicProperties.CorrelationId ?? Guid.NewGuid().ToString("N");
         CorrelationContext.Current = correlationId;
         using var logScope = logger.BeginScope(new Dictionary<string, object> { ["CorrelationId"] = correlationId });

@@ -8,11 +8,13 @@ export default defineNuxtConfig({
   app: {
     head: { title: 'Harcamalar', htmlAttrs: { lang: 'tr' } }
   },
-  // Tarayıcının eriştiği API adresleri; NUXT_PUBLIC_EXPENSE_API / NUXT_PUBLIC_NOTIFICATION_API ile değiştirilebilir.
+  // Tarayıcının eriştiği adresler; NUXT_PUBLIC_EXPENSE_API / NUXT_PUBLIC_NOTIFICATION_API / NUXT_PUBLIC_GRAFANA ile değiştirilebilir.
   runtimeConfig: {
     public: {
       expenseApi: 'http://localhost:5001',
-      notificationApi: 'http://localhost:5002'
+      notificationApi: 'http://localhost:5002',
+      // Admin'in başlıktaki "Metrikler" bağlantısı: Grafana dashboard'ları.
+      grafana: 'http://localhost:3000/d/expense-performance'
     }
   }
 })

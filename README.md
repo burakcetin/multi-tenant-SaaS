@@ -40,6 +40,10 @@ flowchart LR
     EA -->|kur, 30 dk cache| TCMB
     EA -->|fiş görseli → metin| OCR
     NA -.->|SignalR| Client
+
+    OBS[Loki · Prometheus · Tempo<br/>Grafana :3000]
+    EA -.->|OTLP: log, metrik, trace| OBS
+    NA -.->|OTLP| OBS
 ```
 
 | Servis | Sorumluluk | Schema / DB kullanıcısı |
@@ -49,6 +53,8 @@ flowchart LR
 | Notification Service | Event tüketimi, bildirimler, SignalR ile canlı iletim, mock email, bildirim ekranı | `notifications` / `notifications_svc` |
 
 ## Çalıştırma
+
+Docker Desktop açıkken **`build.bat`** her şeyi build eder, ayağa kaldırır ve web arayüzünü açar. Ayrıntılar ve diğer çalıştırma yolları aşağıda.
 
 ### Migration'lar
 
@@ -62,7 +68,7 @@ dotnet ef migrations add <Ad> -p src/Notifications/Notifications.Api -s src/Noti
 
 ### Visual Studio (Ctrl+F5)
 
-`docker-compose.dcproj`'u solution'a ekle (**Add → Existing Project**), **Set as Startup Project** yap ve Docker Desktop açıkken Ctrl+F5'e bas. Altı container ayağa kalkar, web arayüzü (`http://localhost:5000`) açılır.
+`docker-compose.dcproj`'u solution'a ekle (**Add → Existing Project**), **Set as Startup Project** yap ve Docker Desktop açıkken Ctrl+F5'e bas. On container ayağa kalkar, web arayüzü (`http://localhost:5000`) açılır.
 
 ### Tamamı Docker ile
 
@@ -72,24 +78,47 @@ docker compose up --build
 
 Seed verisi veya `docker/postgres/init.sql` değiştiyse önce veritabanını sıfırla: `docker compose down -v` (VS ile çalıştırıyorsan `docker compose -p expense-platform down -v`). `expenses-api` container'ının USD/EUR talepler için TCMB'ye (`www.tcmb.gov.tr`) çıkabilmesi gerekir.
 
+### İzleme (Loki + Prometheus + Tempo + Grafana)
+
+`docker compose up` ile birlikte açılır: **http://localhost:3000** (giriş istemez). Üç sinyal de Grafana'dan okunur:
+
+| Nerede | Ne gösterir |
+|---|---|
+| *Dashboards → Expense Platform →* **Performans** | İstek/sn, p95, hata oranı; **neresi pahalı**: endpoint başına toplam süre, en yavaş ve en çok çağrılan endpoint'ler; giden HTTP çağrıları (OCR, TCMB, servisler arası) ve veritabanı süreleri; CPU, bellek, GC; RabbitMQ kuyruk derinliği |
+| *Dashboards → Expense Platform →* **Loglar** | Seviye ve servis bazında log/hata sayısı, hata listesi, Correlation ID veya metinle arama (aynı işlemin iki servisteki logları tek listede). Log satırının detayındaki **Trace'i aç** bağlantısı o isteğin trace'ine götürür |
+| *Dashboards → Expense Platform →* **Trace'ler** | **Dağıtık trace**: uçtan uca akışlar, veri değiştiren istekler ve yavaş istekler listelenir; Trace ID'ye tıklayınca zaman çizelgesi açılır. Bir isteğin iki servisteki tüm adımları tek zaman çizelgesinde. Örnek, talebin onaya gönderilmesi: `POST api/expenses/{id}/submit` → SQL komutları → `outbox publish` → RabbitMQ yayını → `process expense.created` (Notification Service) → `GET internal/expenses/{id}` (Expense Service) → SQL komutları |
+
+İki .NET servisi log'ları Loki'ye, metrikleri Prometheus'a, trace'leri Tempo'ya OTLP ile doğrudan gönderir (`TelemetrySetup.cs`, adresler `Telemetry:*` ayarında); araya collector konmadı. Metrikler .NET'in ve Npgsql'in hazır sayaçlarıdır, elle yazılmış metrik yoktur. RabbitMQ metriklerini Prometheus kendisi çeker. OCR servisi, PostgreSQL ve RabbitMQ'nun kendi logları Loki'ye gitmez (`docker compose logs`); OCR'ın süresi Expense Service'in giden çağrı metriğinde ve trace'inde görünür. Tarayıcının CORS ön istekleri, health check'ler ve SignalR bağlantıları trace üretmez. İzleme verisi named volume'larda tutulur (`loki-data`, `prometheus-data`, `tempo-data`, `grafana-data`); container yeniden oluşturulsa da kalır, `docker compose down -v` siler. Ham sorgu için: Prometheus `http://localhost:9090`, Loki ve Tempo'ya Grafana → Explore.
+
 ### Altyapı Docker'da, servisler yerelde
 
 ```bash
-docker compose up -d postgres rabbitmq
+docker compose up -d postgres rabbitmq ocr loki prometheus tempo grafana
 dotnet run --project src/Expenses/Expenses.Api
 dotnet run --project src/Notifications/Notifications.Api
 ```
 
 Development ortamında servisler açılışta migration'ları uygular, Expense Service seed verisini basar.
 
+### Adresler
+
 | Adres | |
 |---|---|
+| http://localhost:5000 | **Web arayüzü**: login, şirket seçimi, talep girme, onay/red, canlı bildirimler. Admin'in başlığındaki **Metrikler** bağlantısı Grafana'yı açar |
 | http://localhost:5001/swagger | Expense Service |
 | http://localhost:5002/swagger | Notification Service |
 | http://localhost:5003/docs | OCR Service (FastAPI) |
-| http://localhost:5000 | **Web arayüzü**: login, şirket seçimi, talep girme, onay/red, canlı bildirimler |
+| http://localhost:3000/d/expense-performance | Grafana: **Performans** dashboard'u (giriş istemez) |
+| http://localhost:3000/d/expense-logs | Grafana: **Loglar** dashboard'u, Correlation ID ile arama |
+| http://localhost:3000/d/expense-traces | Grafana: **Trace'ler** dashboard'u, istekten bildirime uçtan uca akışlar |
+| http://localhost:9090 | Prometheus: ham metrik sorgusu |
 | http://localhost:15672 | RabbitMQ yönetim paneli (guest / guest) |
+| http://localhost:5001/health · http://localhost:5002/health · http://localhost:5003/health | Health check'ler (Expense, Notification, OCR) |
 | http://localhost:5001/.well-known/jwks.json | JWT açık anahtarı (Notification Service bununla doğrular) |
+
+**Ağ erişimi:** yalnızca web arayüzü ve tarayıcının çağırdığı iki API (5000, 5001, 5002) ağdaki başka makinelerden erişilebilir. Veritabanı, RabbitMQ, OCR ve izleme araçlarının portları `127.0.0.1`'e bağlıdır; yalnızca bu makineden açılır (`docker-compose.yml`). Container'lar birbirine Docker ağı üzerinden ulaştığı için bu kısıt onları etkilemez.
+
+Loki ve Tempo'nun arayüzü yoktur (`http://localhost:3100`, `http://localhost:3200`, yalnızca API); log ve trace'lere Grafana'dan bakılır. PostgreSQL: `localhost:5432`, veritabanı `expense_platform`.
 
 Uçtan uca akış için `src/Expenses/Expenses.Api/Expenses.Api.http` ve `src/Notifications/Notifications.Api/Notifications.Api.http` dosyaları kullanılabilir.
 
@@ -108,6 +137,8 @@ dotnet test
 ```
 
 xUnit + Moq; veritabanı gerektiren testler EF Core InMemory ile. Docker veya RabbitMQ gerekmez.
+
+**CI:** `.github/workflows/ci.yml` her push ve pull request'te üç iş koşar: .NET testleri (sonuçlar `test-results` artifact'ı olarak yüklenir), web arayüzü typecheck + build, `docker compose build`.
 
 | Proje | Kapsam |
 |---|---|
@@ -137,7 +168,7 @@ POST /api/auth/login
 
 ## Onay akışı
 
-Onay adımları kodda sabit değil; her tenant'ın **onay kuralları** veritabanında tutulur ve Admin tarafından `/api/approval-rules` ile eklenir, düzenlenir, silinir. Bir kural "tutarın TRY karşılığı bu eşiği aşarsa şu roller bu sırayla onaylar" der. Seed ile her tenant'a case'teki iki kural gelir:
+Onay adımları kodda sabit değil; her tenant'ın **onay kuralları** veritabanında tutulur ve Admin tarafından web arayüzündeki **Onay kuralları** sekmesinden (ya da `/api/approval-rules` ile) eklenir, düzenlenir, silinir. Bir kural "tutarın TRY karşılığı bu eşiği aşarsa şu roller bu sırayla onaylar" der. Seed ile her tenant'a case'teki iki kural gelir:
 
 | Eşik (TRY, aşarsa) | Adımlar |
 |---|---|
@@ -178,10 +209,10 @@ stateDiagram-v2
 | TR-10 JWT | `POST /api/auth/login`, RS256; `sub`, `tenant_id`, `role` claim'leri |
 | TB-1 Outbox | `OutboxMessages` aynı transaction'da, `OutboxDispatcher` |
 | TB-2 OAuth 2.0 | Kapsam dışı (aşağıda); JWKS ile Keycloak'a geçişe hazır |
-| TB-3 Unit test | `Expenses.UnitTests`, `Notifications.UnitTests` (xUnit + Moq) |
+| TB-3 Unit test | `Expenses.UnitTests`, `Notifications.UnitTests` (xUnit + Moq); GitHub Actions her push'ta koşar |
 | TB-4 Docker | `docker-compose.yml` |
 | TB-5 Swagger | Her iki serviste JWT destekli |
-| TB-6 Correlation ID | `X-Correlation-Id` header → RabbitMQ mesaj header'ı → log scope |
+| TB-6 Correlation ID | `X-Correlation-Id` header → RabbitMQ mesaj header'ı → log scope; Grafana *Loglar* dashboard'unda ID ile aranır. Ek olarak dağıtık trace (Tempo) |
 | Seed data | `DbSeeder`: iki tenant, rollere göre kullanıcılar, onay kuralları |
 
 ## Mimari kararlar
@@ -208,6 +239,8 @@ stateDiagram-v2
 
 **Correlation ID (TB-6).** `X-Correlation-Id` header'ı → log scope → outbox kaydı → RabbitMQ mesaj özelliği → consumer log scope → servisler arası HTTP header. Tek bir talebin iki servisteki tüm log'ları aynı id ile izlenebilir.
 
+**İzleme ve dağıtık trace.** Log, metrik ve trace tek standartla (OpenTelemetry/OTLP) üretilir ve Loki, Prometheus, Tempo'ya doğrudan gönderilir; collector bu ölçekte fazladan bir parça olurdu, gerektiğinde araya sadece adres değiştirilerek konur. Trace'in zor kısmı outbox: istek bittikten sonra mesajı arka plandaki dispatcher yayınlar, yani isteğin trace'i o anda yoktur. Bu yüzden outbox kaydına isteğin `traceparent` değeri de yazılır (`OutboxMessages.TraceParent`); dispatcher yayını bu bağlamın altında yapar, RabbitMQ istemcisi bağlamı mesaj header'ına koyar, consumer oradan okuyup devam eder. Sonuç: istekten bildirime tek kesintisiz trace. Bir isteğe bağlı olmayan arka plan çağrıları (2 saniyede bir outbox taraması) trace üretmez (`SkipOrphanClientSpans`). Correlation ID ayrıca duruyor: istemcinin gönderebildiği ve hata mesajında görebildiği iş kimliği odur, trace ID altyapıya aittir.
+
 **Veritabanı: tek PostgreSQL, servis başına schema.** Her servisin kendi schema'sı (`expenses`, `notifications`) ve kendi DB kullanıcısı (`expenses_svc`, `notifications_svc`) var; kullanıcılar sadece kendi schema'larına erişebiliyor (`docker/postgres/init.sql`). Servisler birbirinin tablolarını okuyamaz, iletişim sadece RabbitMQ ve HTTP üzerinden. Bu, database-per-service'in "schema-per-service" varyantı: veri sahipliği ve izolasyon korunurken tek bir PostgreSQL işletilir. Bir servis ayrı ölçeklenmek istediğinde schema'sı başka bir sunucuya taşınır; kodda sadece connection string değişir.
 
 **JWT: RS256 + JWKS.** Token'ları sadece Expense Service imzalar (RSA özel anahtar). Açık anahtar `/.well-known/jwks.json` adresinde, OIDC discovery `/.well-known/openid-configuration` adresinde yayınlanır; Notification Service `Authority` ayarıyla anahtarı buradan alır ve token üretemez. Anahtarın `kid`'i token başlığında; anahtar değiştiğinde doğrulayan taraf JWKS'i kendiliğinden yeniden çeker. Token'ın `aud` alanı `["expenses-api", "notifications-api"]`, her servis sadece kendi adını kabul eder. Geliştirmede anahtar açılışta bellekte üretilir (restart sonrası tekrar login gerekir); production'da `Jwt:PrivateKeyPath` ile secret store'dan bağlanan bir PEM verilir:
@@ -220,7 +253,7 @@ Keycloak'a geçişte Notification Service'te sadece `Jwt:Authority` değişir.
 
 **Canlı bildirim (SignalR).** Notification Service bildirimi kaydettikten sonra `NotificationHub` üzerinden açık ekranlara iletir. Hub tüm rollere açık: HR/Admin rol bildirimlerini, herkes kendine özel bildirimleri alır. Bağlantı `tenant:{id}:role:{rol}` ve `tenant:{id}:user:{id}` gruplarına eklenir, bu yüzden bir tenant'ın bildirimi başka tenant'a gitmez. WebSocket header taşıyamadığı için JWT `access_token` query parametresiyle gelir (sadece `/hubs` yolunda kabul edilir). Web arayüzünde (`src/Web`) yeni bildirimde vurgu ve Web Audio ile kısa bip. Birden fazla instance'ta SignalR backplane (Redis veya Azure SignalR) gerekir.
 
-**Web arayüzü.** Case backend odaklı; arayüz demo içindir, Swagger'a alternatif. `src/Web` altında Nuxt 4 (Vue 3, TypeScript), SSR kapalı (SPA): `nuxt generate` statik dosya üretir, nginx container'ında servis edilir; iki API'yi tarayıcıdan çağırır (CORS: `http://localhost:5000`). Sekmeler role göre: Personel "Taleplerim" (yeni talep, fiş yükleme, onaya gönder, sil); HR/Admin "Onay bekleyenler" (sıradaki adımı kendi rolünde olanlar; onayla, gerekçeyle reddet), "Tüm talepler" (durum filtresi, "Onayladıklarım") ve "Rapor" (seçilen ayda benim onayladıklarım, onaylayan bazında ve personel bazında toplamlar: `GET /api/reports/approvals`); Admin "Kullanıcılar" (ekle, rolleri düzenle, sil); herkes "Bildirimler". Şirket seçici sadece birden fazla şirket varsa görünür. Oturum `sessionStorage`'da tutulur: sayfa yenilenince login'e dönmez, sekme kapanınca silinir. Onay kuralı yönetimi arayüzde yok, Swagger'dan yapılır.
+**Web arayüzü.** Case backend odaklı; arayüz demo içindir, Swagger'a alternatif. `src/Web` altında Nuxt 4 (Vue 3, TypeScript), SSR kapalı (SPA): `nuxt generate` statik dosya üretir, nginx container'ında servis edilir; iki API'yi tarayıcıdan çağırır (CORS: `http://localhost:5000`). Sekmeler role göre: Personel "Taleplerim" (yeni talep, fiş yükleme, onaya gönder, sil); HR/Admin "Onay bekleyenler" (sıradaki adımı kendi rolünde olanlar; onayla, gerekçeyle reddet), "Tüm talepler" (durum filtresi, "Onayladıklarım") ve "Rapor" (seçilen ayda benim onayladıklarım, onaylayan bazında ve personel bazında toplamlar: `GET /api/reports/approvals`); Admin "Kullanıcılar" (ekle, rolleri düzenle, sil) ve "Onay kuralları" (eşik ve onay adımlarını ekle, düzenle, sil); herkes "Bildirimler". Şirket seçici sadece birden fazla şirket varsa görünür. Oturum `sessionStorage`'da tutulur: sayfa yenilenince login'e dönmez, sekme kapanınca silinir. 
 
 **Kullanıcı ekleme ve bilgilendirme.** Admin bir kullanıcı eklediğinde Expense Service `UserAddedToTenant` event'ini (outbox ile) yayınlar; event roller ve aynı email'in diğer şirketlerdeki hesaplarını taşır. Kimlik email'dir: kişinin başka şirkette hesabı varsa Admin şifre girmez, yeni hesap mevcut şifreyi (hash) devralır; böylece kişi tek şifreyle girer ve login'de yeni şirket de listelenir. Notification Service o hesaplara ve yeni hesaba bildirim yazar, açık ekranlara SignalR ile iletir ve kişinin başka şirkette hesabı varsa "X şirketine şu rolle eklendiniz" emaili gönderir (`LogEmailSender`, mock). Rol değişikliğinde `UserRolesChanged` yayınlanır. Her iki durumda token'daki şirket listesi/roller eskidiği için arayüz üstte "çıkış yapıp tekrar girin" uyarısı gösterir.
 
@@ -252,9 +285,14 @@ Keycloak'a geçişte Notification Service'te sadece `Jwt:Authority` değişir.
 ## Proje yapısı
 
 ```
-docker-compose.yml            PostgreSQL, RabbitMQ, iki API, OCR servisi, web arayüzü (Nuxt build + nginx)
+build.bat                     Tek komutla build + çalıştırma (docker compose up) ve adres listesi
+docker-compose.yml            PostgreSQL, RabbitMQ, iki API, OCR servisi, web arayüzü (Nuxt build + nginx), Loki, Prometheus, Tempo, Grafana
 docker-compose.dcproj         Visual Studio'dan Ctrl+F5 ile compose
+.github/workflows/ci.yml      CI: .NET testleri, web build, docker compose build
 docker/postgres/init.sql      Servis başına schema ve DB kullanıcısı
+docker/prometheus/            Prometheus ayarı (OTLP alımı, RabbitMQ scrape)
+docker/tempo/                 Tempo ayarı (trace'ler, OTLP alımı)
+docker/grafana/               Datasource'lar ve hazır dashboard'lar (Performans, Loglar)
 src/
   Contracts/                  Event sözleşmeleri, servisler arası header'lar, correlation context
   Expenses/

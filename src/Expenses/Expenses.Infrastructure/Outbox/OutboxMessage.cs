@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Contracts.Events;
 
@@ -19,13 +20,17 @@ public class OutboxMessage
     public string? LastError { get; private set; }
     public string? CorrelationId { get; private set; }
 
+    // Mesajı üreten isteğin trace bilgisi (W3C traceparent). Dispatcher yayınlarken trace'e buradan devam eder.
+    public string? TraceParent { get; private set; }
+
     public static OutboxMessage From(IntegrationEvent integrationEvent, string? correlationId) => new()
     {
         Id = integrationEvent.EventId,
         Type = ExpenseEventRouting.RoutingKeyFor(integrationEvent),
         Payload = JsonSerializer.Serialize(integrationEvent, integrationEvent.GetType(), JsonSerializerOptions.Web),
         OccurredAt = integrationEvent.OccurredAt,
-        CorrelationId = correlationId
+        CorrelationId = correlationId,
+        TraceParent = Activity.Current?.Id
     };
 
     public void MarkProcessed(DateTime now) => ProcessedAt = now;

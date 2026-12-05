@@ -13,6 +13,7 @@ button { padding: 6px 14px; border: 1px solid var(--accent); border-radius: 6px;
 button.secondary { background: #fff; color: var(--accent); }
 button.danger { background: #fff; color: var(--bad); border-color: var(--bad); }
 button.link { background: none; border: 0; color: var(--quiet); padding: 0; font-size: 13px; }
+a.link { color: var(--quiet); font-size: 13px; }
 button:disabled { opacity: .5; cursor: default; }
 .error { color: var(--bad); font-size: 13px; margin-top: 8px; }
 .hint { color: var(--quiet); font-size: 12px; margin: 4px 0 0; }

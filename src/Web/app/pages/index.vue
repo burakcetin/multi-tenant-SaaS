@@ -3,9 +3,9 @@ const { session, roles, isApprover } = useSession()
 const live = useLiveNotifications()
 const header = ref<{ logout: () => Promise<void> } | null>(null)
 
-type Tab = 'mine' | 'approvals' | 'all' | 'report' | 'users' | 'notifications'
+type Tab = 'mine' | 'approvals' | 'all' | 'report' | 'users' | 'rules' | 'notifications'
 
-// Sekmeler role göre: personel kendi talepleri; HR/Admin onay, tüm talepler, rapor; Admin kullanıcılar; herkes bildirimler.
+// Sekmeler role göre: personel kendi talepleri; HR/Admin onay, tüm talepler, rapor; Admin kullanıcılar ve onay kuralları; herkes bildirimler.
 const tabs = computed(() => {
   const list: { id: Tab; title: string }[] = []
   if (roles.value.includes('Personnel')) list.push({ id: 'mine', title: 'Taleplerim' })
@@ -14,7 +14,10 @@ const tabs = computed(() => {
     list.push({ id: 'all', title: 'Tüm talepler' })
     list.push({ id: 'report', title: 'Rapor' })
   }
-  if (roles.value.includes('Admin')) list.push({ id: 'users', title: 'Kullanıcılar' })
+  if (roles.value.includes('Admin')) {
+    list.push({ id: 'users', title: 'Kullanıcılar' })
+    list.push({ id: 'rules', title: 'Onay kuralları' })
+  }
   list.push({ id: 'notifications', title: 'Bildirimler' })
   return list
 })
@@ -69,6 +72,7 @@ onBeforeUnmount(() => {
     <AllExpenses v-else-if="active === 'all'" :key="`all-${session.tenant.id}`" />
     <ApprovalReport v-else-if="active === 'report'" :key="`report-${session.tenant.id}`" />
     <Users v-else-if="active === 'users'" :key="`users-${session.tenant.id}`" />
+    <ApprovalRules v-else-if="active === 'rules'" :key="`rules-${session.tenant.id}`" />
     <NotificationList v-else />
   </div>
 </template>

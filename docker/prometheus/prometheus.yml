@@ -1,0 +1,18 @@
+global:
+  scrape_interval: 15s
+
+# .NET servisleri metriklerini OTLP ile gönderir (push); sırasız gelen örnekler kabul edilsin.
+storage:
+  tsdb:
+    out_of_order_time_window: 30m
+
+# OTLP metrik adları Prometheus'un klasik biçimine çevrilsin: http.server.request.duration -> http_server_request_duration_seconds
+otlp:
+  translation_strategy: UnderscoreEscapingWithSuffixes
+
+scrape_configs:
+  # RabbitMQ kendi metriklerini yayınlar (rabbitmq_prometheus eklentisi); per-object: kuyruk bazında.
+  - job_name: rabbitmq
+    metrics_path: /metrics/per-object
+    static_configs:
+      - targets: ["rabbitmq:15692"]

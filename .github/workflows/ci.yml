@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  backend:
+    name: .NET build + test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      # Solution yerine test projeleri: .slnx içindeki docker-compose.dcproj Linux'ta build edilemez.
+      # Test projeleri referans verdikleri tüm servis projelerini de derler.
+      - name: Test (Expenses)
+        run: dotnet test tests/Expenses.UnitTests/Expenses.UnitTests.csproj --logger "trx;LogFileName=expenses.trx" --results-directory test-results
+      - name: Test (Notifications)
+        run: dotnet test tests/Notifications.UnitTests/Notifications.UnitTests.csproj --logger "trx;LogFileName=notifications.trx" --results-directory test-results
+      - name: Test sonuçlarını yükle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results
+
+  web:
+    name: Web typecheck + build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/Web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run generate
+
+  docker:
+    name: Docker imajları
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Dockerfile'ların ve compose dosyasının gerçekten build edilebildiğini doğrular.
+      - run: docker compose build

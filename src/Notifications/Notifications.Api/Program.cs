@@ -14,6 +14,7 @@ using Notifications.Api.Persistence;
 using Notifications.Api.Sending;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddTelemetry("notifications-api");
 var config = builder.Configuration;
 
 builder.Services.AddControllers();

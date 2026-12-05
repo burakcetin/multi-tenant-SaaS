@@ -4,6 +4,7 @@ import type { Session } from '~/types'
 const { session, claims, roles, setSession } = useSession()
 const live = useLiveNotifications()
 const api = useApi()
+const grafanaUrl = useRuntimeConfig().public.grafana
 
 const tenantCode = ref(session.value?.tenant.code ?? '')
 watch(() => session.value?.tenant.code, code => { tenantCode.value = code ?? '' })
@@ -44,6 +45,9 @@ defineExpose({ logout })
     <div class="right">
       <span class="dot" :class="{ on: live.connected.value }" title="Canlı bildirim" />
       <span>{{ claims?.email }} ({{ roles.join(', ') }})</span> ·
+      <template v-if="roles.includes('Admin')">
+        <a class="link" :href="grafanaUrl" target="_blank" rel="noopener">Metrikler</a> ·
+      </template>
       <button class="link" type="button" @click="logout">Çıkış</button>
     </div>
   </header>

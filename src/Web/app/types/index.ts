@@ -44,6 +44,8 @@ export interface ReceiptScan {
 
 export interface User { id: string; email: string; fullName: string; roles: string[] }
 
+export interface ApprovalRule { id: string; thresholdTry: number; steps: string[] }
+
 export interface UserTotal { userId: string; name: string; count: number; totalTry: number }
 
 export interface ApprovalReport {

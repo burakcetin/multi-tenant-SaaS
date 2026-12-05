@@ -1,3 +1,6 @@
+# Portlar: web arayüzü ve tarayıcının çağırdığı iki API (5000, 5001, 5002) ağdan erişilebilir.
+# Diğer her şey (veritabanı, RabbitMQ, OCR, izleme araçları) 127.0.0.1'e bağlı: yalnızca bu makineden açılır.
+# Container'lar birbirine Docker ağı üzerinden servis adıyla ulaşır; bu kısıt onları etkilemez.
 services:
   postgres:
     image: postgres:17
@@ -6,7 +9,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: expense_platform
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       # İlk açılışta servis başına schema ve kullanıcı oluşturur.
       - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -18,8 +21,8 @@ services:
   rabbitmq:
     image: rabbitmq:4-management
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -34,6 +37,9 @@ services:
       ConnectionStrings__ExpensesDb: Host=postgres;Port=5432;Database=expense_platform;Username=expenses_svc;Password=expenses_pwd
       RabbitMq__Host: rabbitmq
       Ocr__BaseUrl: http://ocr:8000/
+      Telemetry__LogsEndpoint: http://loki:3100/otlp/v1/logs
+      Telemetry__MetricsEndpoint: http://prometheus:9090/api/v1/otlp/v1/metrics
+      Telemetry__TracesEndpoint: http://tempo:4318/v1/traces
     ports:
       - "5001:8080"
     depends_on:
@@ -42,14 +48,18 @@ services:
       rabbitmq:
         condition: service_healthy
       ocr:
-        condition: service_started
+        condition: service_healthy
 
   # Fiş OCR: Python (FastAPI) + Tesseract, görseli metne çevirir. Swagger: http://localhost:5003/docs
   ocr:
     build:
       context: ./src/Ocr
     ports:
-      - "5003:8000"
+      - "127.0.0.1:5003:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      retries: 10
 
   notifications-api:
     build:
@@ -61,6 +71,9 @@ services:
       RabbitMq__Host: rabbitmq
       ExpenseApi__BaseUrl: http://expenses-api:8080/
       Jwt__Authority: http://expenses-api:8080
+      Telemetry__LogsEndpoint: http://loki:3100/otlp/v1/logs
+      Telemetry__MetricsEndpoint: http://prometheus:9090/api/v1/otlp/v1/metrics
+      Telemetry__TracesEndpoint: http://tempo:4318/v1/traces
     ports:
       - "5002:8080"
     depends_on:
@@ -71,6 +84,54 @@ services:
       expenses-api:
         condition: service_started
 
+  # İzleme: servisler log'ları Loki'ye, metrikleri Prometheus'a, trace'leri Tempo'ya OTLP ile gönderir; Grafana üçünü gösterir.
+  loki:
+    image: grafana/loki:3.5.0
+    volumes:
+      - loki-data:/loki
+    ports:
+      - "127.0.0.1:3100:3100"
+
+  prometheus:
+    image: prom/prometheus:v3.4.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-otlp-receiver
+    volumes:
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  tempo:
+    image: grafana/tempo:2.8.2
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./docker/tempo/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "127.0.0.1:3200:3200"
+      - "127.0.0.1:4318:4318"
+
+  # http://localhost:3000 — giriş istemez, dashboard'lar docker/grafana altından yüklenir.
+  grafana:
+    image: grafana/grafana:12.0.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - loki
+      - prometheus
+      - tempo
+
   # Web arayüzü: Nuxt (SPA) build edilir, nginx servis eder; API'leri tarayıcıdan çağırır.
   web:
     build:
@@ -80,3 +141,10 @@ services:
     depends_on:
       - expenses-api
       - notifications-api
+
+# İzleme verisi container yeniden oluşturulsa da kalır; "docker compose down -v" hepsini siler.
+volumes:
+  loki-data:
+  prometheus-data:
+  tempo-data:
+  grafana-data:

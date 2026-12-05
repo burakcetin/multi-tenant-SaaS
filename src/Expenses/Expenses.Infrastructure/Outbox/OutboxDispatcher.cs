@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Expenses.Infrastructure.Messaging;
 using Expenses.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -12,6 +13,9 @@ public class OutboxDispatcher(
     IMessagePublisher publisher,
     ILogger<OutboxDispatcher> logger) : BackgroundService
 {
+    public const string ActivitySourceName = "Expenses.Outbox";
+    private static readonly ActivitySource Tracer = new(ActivitySourceName);
+
     private const int BatchSize = 20;
     private const int MaxAttempts = 5;
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
@@ -55,6 +59,10 @@ public class OutboxDispatcher(
 
         foreach (var message in messages)
         {
+            // İstek çoktan bitti; trace, outbox kaydındaki traceparent'tan devam eder ve RabbitMQ yayını bu span'in altına düşer.
+            ActivityContext.TryParse(message.TraceParent, null, out var parent);
+            using var activity = Tracer.StartActivity("outbox publish", ActivityKind.Internal, parent);
+
             try
             {
                 await publisher.PublishAsync(message.Type, message.Payload, message.Id, message.CorrelationId, ct);
