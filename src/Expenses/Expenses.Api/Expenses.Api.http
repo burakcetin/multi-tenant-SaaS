@@ -1,0 +1,142 @@
+@host = http://localhost:5001
+
+### 1) Personel login
+# @name personel
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "personel@acme.test", "password": "Passw0rd!" }
+
+### 2) HR login
+# @name hr
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "hr@acme.test", "password": "Passw0rd!" }
+
+### 3) Admin login
+# @name admin
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "admin@acme.test", "password": "Passw0rd!" }
+
+### 4) Globex HR login (tenant izolasyonu testi)
+# @name globexHr
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "hr@globex.test", "password": "Passw0rd!" }
+
+###
+@personelToken = {{personel.response.body.accessToken}}
+@hrToken = {{hr.response.body.accessToken}}
+@adminToken = {{admin.response.body.accessToken}}
+@globexHrToken = {{globexHr.response.body.accessToken}}
+
+### 5) Taslak oluştur (5.000 TL üzeri -> HR + Admin)
+# @name created
+POST {{host}}/api/expenses
+Authorization: Bearer {{personelToken}}
+Content-Type: application/json
+
+{ "category": "Travel", "amount": 7500, "currency": "TRY", "description": "Ankara müşteri ziyareti uçak ve otel" }
+
+###
+@expenseId = {{created.response.body.id}}
+
+### 6) Gönder (Draft -> Pending, kural: 5.000 TL üstü -> [HR, Admin])
+POST {{host}}/api/expenses/{{expenseId}}/submit
+Authorization: Bearer {{personelToken}}
+
+### 7) HR onayı (1. adım, hâlâ Pending; sıradaki: Admin)
+POST {{host}}/api/expenses/{{expenseId}}/approve
+Authorization: Bearer {{hrToken}}
+
+### 8) Admin onayı (-> Approved)
+POST {{host}}/api/expenses/{{expenseId}}/approve
+Authorization: Bearer {{adminToken}}
+
+### 9) Detay (onay geçmişiyle)
+GET {{host}}/api/expenses/{{expenseId}}
+Authorization: Bearer {{personelToken}}
+
+### 10) Reddet örneği
+POST {{host}}/api/expenses/{{expenseId}}/reject
+Authorization: Bearer {{hrToken}}
+Content-Type: application/json
+
+{ "reason": "Fatura eksik, lütfen ekleyin" }
+
+### 11) Listeleme ve filtre
+GET {{host}}/api/expenses?status=Approved&category=Travel&from=2026-01-01&page=1&pageSize=20
+Authorization: Bearer {{hrToken}}
+
+### 12) Globex HR, Acme talebini göremez -> 404
+GET {{host}}/api/expenses/{{expenseId}}
+Authorization: Bearer {{globexHrToken}}
+
+### 13) Kullanıcılar (sadece Admin)
+GET {{host}}/api/users
+Authorization: Bearer {{adminToken}}
+
+### 14) Onay kuralları (sadece Admin)
+GET {{host}}/api/approval-rules
+Authorization: Bearer {{adminToken}}
+
+### 15) Yeni kural: 20.000 TL üstü -> HR, HR, Admin (iki farklı HR kişisi)
+POST {{host}}/api/approval-rules
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "thresholdTry": 20000, "steps": ["HR", "HR", "Admin"] }
+
+### 16) İki şirkette hesabı olan kullanıcı: login (varsayılan Acme, Personel)
+# @name multi
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "personel2@test.com", "password": "Passw0rd!" }
+
+### 17) Globex'e geç (orada HR); yeni token döner
+POST {{host}}/api/auth/switch-tenant
+Authorization: Bearer {{multi.response.body.accessToken}}
+Content-Type: application/json
+
+{ "tenantCode": "globex" }
+
+### 18) Acme Admin, Globex'te hesabı olan personel@globex.test'i Acme'ye ekler
+# -> Notification Service log'unda [MOCK EMAIL]; kişinin Globex ekranı açıksa bip + bildirim
+POST {{host}}/api/users
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "email": "personel@globex.test", "fullName": "Personel Bir", "password": "Passw0rd!", "roles": ["Personnel"] }
+
+### 19) Personel fiş yükler (OCR); dönen id talep oluştururken receiptId olarak gönderilir
+# @name receipt
+POST {{host}}/api/receipts
+Authorization: Bearer {{personelToken}}
+Content-Type: multipart/form-data; boundary=fis
+
+--fis
+Content-Disposition: form-data; name="file"; filename="fis-3.jpg"
+Content-Type: image/jpeg
+
+< ../../Web/public/samples/fis-3.jpg
+--fis--
+
+### 20) Fişli talep
+POST {{host}}/api/expenses
+Authorization: Bearer {{personelToken}}
+Content-Type: application/json
+
+{ "category": "Travel", "amount": 12, "currency": "TRY", "description": "Havalimanı dönüşü taksi ücreti", "receiptId": "{{receipt.response.body.id}}" }
+
+### 21) HR: onayladıklarım
+GET {{host}}/api/expenses?approvedByMe=true
+Authorization: Bearer {{hrToken}}
+
+### 22) HR: bu ayın onay raporu (year/month verilmezse içinde bulunulan ay)
+GET {{host}}/api/reports/approvals
+Authorization: Bearer {{hrToken}}

@@ -1,0 +1,24 @@
+@host = http://localhost:5002
+@expenseHost = http://localhost:5001
+
+### HR login (Expense Service üretir)
+# @name hr
+POST {{expenseHost}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "hr@acme.test", "password": "Passw0rd!" }
+
+### Personel login
+# @name personel
+POST {{expenseHost}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "personel@acme.test", "password": "Passw0rd!" }
+
+### HR bildirimleri (ExpenseCreated)
+GET {{host}}/api/notifications
+Authorization: Bearer {{hr.response.body.accessToken}}
+
+### Personel bildirimleri (ExpenseApproved / ExpenseRejected)
+GET {{host}}/api/notifications
+Authorization: Bearer {{personel.response.body.accessToken}}

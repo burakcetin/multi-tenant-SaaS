@@ -1,0 +1,21 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Contracts/Contracts.csproj" />
+  </Folder>
+  <Folder Name="/src/Expenses/">
+    <Project Path="src/Expenses/Expenses.Domain/Expenses.Domain.csproj" />
+    <Project Path="src/Expenses/Expenses.Application/Expenses.Application.csproj" />
+    <Project Path="src/Expenses/Expenses.Infrastructure/Expenses.Infrastructure.csproj" />
+    <Project Path="src/Expenses/Expenses.Api/Expenses.Api.csproj" />
+  </Folder>
+  <Folder Name="/src/Notifications/">
+    <Project Path="src/Notifications/Notifications.Api/Notifications.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Expenses.UnitTests/Expenses.UnitTests.csproj" />
+    <Project Path="tests/Notifications.UnitTests/Notifications.UnitTests.csproj" />
+  </Folder>
+  <Project Path="docker-compose.dcproj" Id="6f1c2b7a-9d3e-4a55-b0c8-2e7f4d1a9c63">
+    <Build />
+  </Project>
+</Solution>

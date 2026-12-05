@@ -1,0 +1,82 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: expense_platform
+    ports:
+      - "5432:5432"
+    volumes:
+      # İlk açılışta servis başına schema ve kullanıcı oluşturur.
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d expense_platform"]
+      interval: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      retries: 10
+
+  expenses-api:
+    build:
+      context: .
+      dockerfile: src/Expenses/Expenses.Api/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__ExpensesDb: Host=postgres;Port=5432;Database=expense_platform;Username=expenses_svc;Password=expenses_pwd
+      RabbitMq__Host: rabbitmq
+      Ocr__BaseUrl: http://ocr:8000/
+    ports:
+      - "5001:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      ocr:
+        condition: service_started
+
+  # Fiş OCR: Python (FastAPI) + Tesseract, görseli metne çevirir. Swagger: http://localhost:5003/docs
+  ocr:
+    build:
+      context: ./src/Ocr
+    ports:
+      - "5003:8000"
+
+  notifications-api:
+    build:
+      context: .
+      dockerfile: src/Notifications/Notifications.Api/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__NotificationsDb: Host=postgres;Port=5432;Database=expense_platform;Username=notifications_svc;Password=notifications_pwd
+      RabbitMq__Host: rabbitmq
+      ExpenseApi__BaseUrl: http://expenses-api:8080/
+      Jwt__Authority: http://expenses-api:8080
+    ports:
+      - "5002:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      expenses-api:
+        condition: service_started
+
+  # Web arayüzü: Nuxt (SPA) build edilir, nginx servis eder; API'leri tarayıcıdan çağırır.
+  web:
+    build:
+      context: ./src/Web
+    ports:
+      - "5000:80"
+    depends_on:
+      - expenses-api
+      - notifications-api

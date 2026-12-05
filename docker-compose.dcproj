@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" Sdk="Microsoft.Docker.Sdk">
+  <PropertyGroup Label="Globals">
+    <ProjectVersion>2.1</ProjectVersion>
+    <DockerTargetOS>Linux</DockerTargetOS>
+    <ProjectGuid>{6F1C2B7A-9D3E-4A55-B0C8-2E7F4D1A9C63}</ProjectGuid>
+    <!-- Regular: Dockerfile'lar CLI'daki gibi tam build edilir (Fast mode Dockerfile'da "base" stage bekler). -->
+    <DockerDevelopmentMode>Regular</DockerDevelopmentMode>
+    <DockerLaunchAction>LaunchBrowser</DockerLaunchAction>
+    <DockerServiceName>web</DockerServiceName>
+    <DockerServiceUrl>http://localhost:5000</DockerServiceUrl>
+    <DockerComposeProjectName>expense-platform</DockerComposeProjectName>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="docker-compose.yml" />
+    <None Include=".dockerignore" />
+    <None Include="docker\postgres\init.sql" />
+    <None Include="src\Ocr\**" />
+    <None Include="src\Web\**" Exclude="src\Web\node_modules\**;src\Web\.nuxt\**;src\Web\.output\**" />
+  </ItemGroup>
+</Project>

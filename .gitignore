@@ -55,3 +55,18 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+# Visual Studio
+.vs/
+
+# Web (Nuxt)
+node_modules/
+.nuxt/
+.output/
+
+# Visual Studio yükseltme artıkları
+Backup/
+UpgradeLog*.htm
+
+# Python (OCR)
+__pycache__/
